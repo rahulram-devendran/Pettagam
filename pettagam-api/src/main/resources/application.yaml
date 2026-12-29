@@ -1,0 +1,6 @@
+spring:
+  application:
+    name: pettagam
+  threads:
+    virtual:
+      enabled: true
