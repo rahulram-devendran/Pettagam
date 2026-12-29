@@ -1,234 +1,211 @@
 # பெட்டகம் · PETTAGAM
 
-<div align="center">
+\<div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:09090f,35:312e81,70:6d28d9,100:06b6d4&height=220&section=header&text=PETTAGAM&fontSize=76&fontColor=ffffff&fontAlignY=40&desc=Content%20Migration%20%7C%20Synchronization%20%7C%20Extensibility&descAlignY=62&descSize=16&animation=fadeIn" width="100%" />
+\<img src="[https://capsule-render.vercel.app/api?type=waving&color=0:09090f,30:312e81,70:7c3aed,100:06b6d4&height=230&section=header&text=PETTAGAM&fontSize=85&fontColor=ffffff&fontAlignY=40&desc=THE%20CONTENT%20MIGRATION%20ECOSYSTEM&descAlignY=63&descSize=16&animation=fadeIn](https://capsule-render.vercel.app/api?type=waving\&color=0:09090f,30:312e81,70:7c3aed,100:06b6d4\&height=230\&section=header\&text=PETTAGAM\&fontSize=85\&fontColor=ffffff\&fontAlignY=40\&desc=THE%20CONTENT%20MIGRATION%20ECOSYSTEM\&descAlignY=63\&descSize=16\&animation=fadeIn)" width="100%"/>
 
-### A powerful, plugin-driven content migration & synchronization platform.
+### Move Content. Connect Systems. Simplify Everything.
 
-<p>
-  <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=600&size=17&duration=3000&pause=1000&color=8B5CF6&center=true&vCenter=true&width=650&lines=Move+content.+Not+complexity.;One+engine.+Multiple+connectors.;Built+for+extensible+data+movement.;Java-powered.+Plugin-driven.+Future-ready." alt="Typing SVG" />
-</p>
+\<p> \<img src="[https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=600&size=16&duration=2800&pause=900&color=A78BFA&center=true&vCenter=true&width=700&lines=One+Engine.+Multiple+Connectors.;Content+Migration+Made+Extensible.;Bridging+Storage+Systems.;Built+with+Java.+Powered+by+Modularity](https://readme-typing-svg.demolab.com?font=JetBrains+Mono\&weight=600\&size=16\&duration=2800\&pause=900\&color=A78BFA\&center=true\&vCenter=true\&width=700\&lines=One+Engine.+Multiple+Connectors.;Content+Migration+Made+Extensible.;Bridging+Storage+Systems.;Built+with+Java.+Powered+by+Modularity)." /> \</p>
 
-<p>
-  <img src="https://img.shields.io/badge/Java-25-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" />
-  <img src="https://img.shields.io/badge/Spring_Boot-4.2.1-6DB33F?style=for-the-badge&logo=springboot&logoColor=white" />
-  <img src="https://img.shields.io/badge/Maven-Build-C71A36?style=for-the-badge&logo=apachemaven&logoColor=white" />
-  <img src="https://img.shields.io/badge/PostgreSQL-Database-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" />
-</p>
+\<br/>
 
-<p>
-  <img src="https://img.shields.io/badge/Architecture-Modular-blueviolet?style=flat-square" />
-  <img src="https://img.shields.io/badge/Design-Plugin--Driven-06b6d4?style=flat-square" />
-  <img src="https://img.shields.io/badge/Status-Under%20Development-orange?style=flat-square" />
-</p>
+\<img src="[https://img.shields.io/badge/Java-25-orange?style=for-the-badge&logo=openjdk&logoColor=white](https://img.shields.io/badge/Java-25-orange?style=for-the-badge\&logo=openjdk\&logoColor=white)"/>
+\<img src="[https://img.shields.io/badge/Spring_Boot-4.2.1-6DB33F?style=for-the-badge&logo=springboot&logoColor=white](https://img.shields.io/badge/Spring_Boot-4.2.1-6DB33F?style=for-the-badge\&logo=springboot\&logoColor=white)"/>
+\<img src="[https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white](https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge\&logo=postgresql\&logoColor=white)"/>
+\<img src="[https://img.shields.io/badge/AWS_S3-FF9900?style=for-the-badge&logo=amazons3&logoColor=white](https://img.shields.io/badge/AWS_S3-FF9900?style=for-the-badge\&logo=amazons3\&logoColor=white)"/>
 
-<br/>
+\<br/>\<br/>
 
-**[ Explore the Architecture ](#-architecture) · [ Modules ](#-the-ecosystem) · [ Tech Stack ](#-technology-stack)**
+**A plugin-driven Java platform for content migration and synchronization across storage systems.**
 
-</div>
+\</div>
 
 ---
 
-## ◈ The Vision
+## ◈ About Pettagam
 
-**Content should move freely. Infrastructure should stay simple.**
+**Pettagam (பெட்டகம்)** — meaning *repository, treasury, or storage chest* — is a modular content migration and synchronization platform built to connect different storage environments through a unified architecture.
 
-Pettagam (பெட்டகம்) is a Java-based, plugin-driven platform designed to make content migration and synchronization extensible, modular, and manageable.
+Designed around extensibility and separation of concerns, Pettagam brings storage connectivity, migration orchestration, and persistence together into one cohesive ecosystem.
 
-It aims to provide a unified engine for moving content across different storage systems through independently developed connectors.
+Whether content lives in a local filesystem or cloud object storage, Pettagam provides a common foundation for working across storage systems.
 
-Instead of building separate migration logic for every storage provider, Pettagam is designed around a common engine and a pluggable connector ecosystem.
+\<div align="center">
 
-> One platform. Multiple storage systems. A unified migration experience.
+### ONE PLATFORM. INFINITE POSSIBILITIES.
+
+\</div>
 
 ---
 
-## ⚡ The Core Idea
+## ⚡ The Architecture
 
-<div align="center">
+\<div align="center">
 
-```text
-       SOURCE                         DESTINATION
-  ┌─────────────────┐             ┌─────────────────┐
-  │                 │             │                 │
-  │   LOCAL STORAGE │             │     AWS S3      │
-  │                 │             │                 │
-  └────────┬────────┘             └────────▲────────┘
-           │                               │
-           ▼                               │
-  ┌───────────────────────────────────────────────┐
-  │                                               │
-  │              PETTAGAM ENGINE                  │
-  │                                               │
-  │     ┌───────────────────────────────────┐     │
-  │     │       Migration Orchestration     │     │
-  │     └───────────────────────────────────┘     │
-  │                                               │
-  │     ┌───────────────────────────────────┐     │
-  │     │       Plugin / Connector Layer    │     │
-  │     └───────────────────────────────────┘     │
-  │                                               │
-  │     ┌───────────────────────────────────┐     │
-  │     │       Persistence Layer           │     │
-  │     └───────────────────────────────────┘     │
-  │                                               │
-  └───────────────────────────────────────────────┘
-                         │
-                         ▼
-                  ┌────────────┐
-                  │ PostgreSQL │
-                  └────────────┘
+```mermaid
+flowchart TB
+    API["◈ PETTAGAM API"]
+
+    ENGINE["⚙ PETTAGAM ENGINE"]
+
+    CORE["◇ PETTAGAM CORE"]
+
+    LOCAL["📁 LOCAL CONNECTOR"]
+    S3["☁ AWS S3 CONNECTOR"]
+
+    DB["◉ POSTGRESQL"]
+
+    API --> ENGINE
+    ENGINE --> CORE
+    ENGINE --> LOCAL
+    ENGINE --> S3
+    ENGINE --> DB
+
+    LOCAL --> ENGINE
+    S3 --> ENGINE
+
+    style API fill:#312e81,color:#fff,stroke:#8b5cf6
+    style ENGINE fill:#4c1d95,color:#fff,stroke:#a78bfa
+    style CORE fill:#164e63,color:#fff,stroke:#06b6d4
+    style LOCAL fill:#1e293b,color:#fff,stroke:#38bdf8
+    style S3 fill:#1e293b,color:#fff,stroke:#38bdf8
+    style DB fill:#1e293b,color:#fff,stroke:#38bdf8
 ```
 
-*Conceptual architecture illustration.*
-
-</div>
+\</div>
 
 ---
 
 ## 🧩 The Ecosystem
 
-Pettagam follows a modular architecture where every module has a distinct responsibility.
+Six modules. One unified platform.
 
-| Module | Responsibility |
-|---|---|
-| `pettagam-core` | Core abstractions and shared contracts |
-| `pettagam-engine` | Migration and synchronization orchestration |
-| `pettagam-persistence` | Data persistence and database integration |
-| `pettagam-connector-local` | Local filesystem connectivity |
-| `pettagam-connector-s3` | AWS S3 connectivity |
-| `pettagam-api` | Application API and external access |
+### ◇ Core Modules
 
-### Module Structure
+| Module                 | Description                                                                 |
+| ---------------------- | --------------------------------------------------------------------------- |
+| `pettagam-core`        | Shared abstractions, interfaces and foundational components.                |
+| `pettagam-engine`      | Central engine responsible for migration and synchronization orchestration. |
+| `pettagam-persistence` | Persistence infrastructure and database integration.                        |
+
+### 🔌 Connector Modules
+
+| Module                     | Description                                 |
+| -------------------------- | ------------------------------------------- |
+| `pettagam-connector-local` | Connectivity with local filesystem storage. |
+| `pettagam-connector-s3`    | Integration with Amazon S3 object storage.  |
+
+### 🌐 Application Module
+
+| Module         | Description                                 |
+| -------------- | ------------------------------------------- |
+| `pettagam-api` | Application entry point and REST API layer. |
+
+---
+
+## 🔌 The Connector Ecosystem
+
+\<div align="center">
+
+```text
+                  ┌──────────────────────┐
+                  │                      │
+                  │      PETTAGAM        │
+                  │                      │
+                  │   Unified Engine     │
+                  │                      │
+                  └──────────┬───────────┘
+                             │
+                  ┌──────────┴───────────┐
+                  │                      │
+           ┌──────▼──────┐       ┌───────▼──────┐
+           │             │       │              │
+           │   LOCAL     │       │    AWS S3    │
+           │  CONNECTOR  │       │  CONNECTOR   │
+           │             │       │              │
+           └──────┬──────┘       └───────┬──────┘
+                  │                      │
+           ┌──────▼──────┐       ┌───────▼──────┐
+           │             │       │              │
+           │ Filesystem  │       │ Object Store │
+           │             │       │              │
+           └─────────────┘       └──────────────┘
+```
+
+\</div>
+
+Storage-specific integrations are separated from the central migration engine through a connector-oriented design.
+
+This creates a common foundation for integrating different storage backends without coupling storage-specific implementation details to the engine.
+
+---
+
+## 🛠 Technology Universe
+
+\<div align="center">
+
+| Technology | Role                            |
+| ---------- | ------------------------------- |
+|            | Programming language            |
+|            | Application framework           |
+|            | Build and dependency management |
+|            | Relational database             |
+|            | Web architecture                |
+|            | Object storage                  |
+
+\</div>
+
+---
+
+## 🧠 Engineering Philosophy
+
+\<div align="center">
+
+|                   ◈ MODULARITY                   |              ◈ EXTENSIBILITY             |
+| :----------------------------------------------: | :--------------------------------------: |
+| Independent modules with clear responsibilities. | Storage integrations through connectors. |
+
+|               ◈ ABSTRACTION              |                     ◈ SEPARATION                     |
+| :--------------------------------------: | :--------------------------------------------------: |
+| Common contracts across storage systems. | Engine logic independent of storage implementations. |
+
+\</div>
+
+---
+
+## 📂 Project Structure
 
 ```text
 pettagam/
 │
 ├── pettagam-core/
-│   └── Core abstractions & contracts
 │
 ├── pettagam-engine/
-│   └── Migration orchestration
 │
 ├── pettagam-persistence/
-│   └── Persistence infrastructure
 │
 ├── pettagam-connector-local/
-│   └── Local storage connector
 │
 ├── pettagam-connector-s3/
-│   └── AWS S3 connector
 │
 └── pettagam-api/
-    └── REST API & application layer
 ```
 
 ---
 
-## 🛠 Technology Stack
+\<div align="center">
 
-<div align="center">
+## பெட்டகம்
 
-| Technology | Purpose |
-|:---:|:---|
-| ![Java](https://img.shields.io/badge/Java_25-ED8B00?style=flat-square&logo=openjdk&logoColor=white) | Core language |
-| ![Spring](https://img.shields.io/badge/Spring_Boot_4.2.1-6DB33F?style=flat-square&logo=springboot&logoColor=white) | Application framework |
-| ![Maven](https://img.shields.io/badge/Maven-C71A36?style=flat-square&logo=apachemaven&logoColor=white) | Build management |
-| ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white) | Relational database |
-| ![Spring MVC](https://img.shields.io/badge/Spring_MVC-6DB33F?style=flat-square&logo=spring&logoColor=white) | Web layer |
-| ![AWS S3](https://img.shields.io/badge/AWS_S3-FF9900?style=flat-square&logo=amazons3&logoColor=white) | Object storage |
+### CONTENT WITHOUT BOUNDARIES.
 
-</div>
+**One Engine · Multiple Connectors · Unified Architecture**
 
----
+\<br/>
 
-## 🔌 Connector Philosophy
+\<img src="[https://capsule-render.vercel.app/api?type=waving&color=0:06b6d4,35:4c1d95,75:312e81,100:09090f&height=150&section=footer](https://capsule-render.vercel.app/api?type=waving\&color=0:06b6d4,35:4c1d95,75:312e81,100:09090f\&height=150\&section=footer)" width="100%"/>
 
-The connector ecosystem is at the heart of Pettagam.
+\<sub>Java 25 · Spring Boot · PostgreSQL · AWS S3\</sub>
 
-The platform is designed to separate storage-specific operations from the core migration engine.
-
-```text
-                  PETTAGAM
-                      │
-              ┌───────┴───────┐
-              │               │
-         LOCAL PLUGIN     S3 PLUGIN
-              │               │
-              ▼               ▼
-         Filesystem       AWS Storage
-              │               │
-              └───────┬───────┘
-                      │
-                Common Engine
-```
-
-**The goal:** Adding another storage provider should mean extending the ecosystem, not rewriting the migration engine.
-
----
-
-## 🏗 Architecture Principles
-
-| Principle | Philosophy |
-|---|---|
-| Modular | Independent modules with clear responsibilities |
-| Extensible | Connector-oriented architecture |
-| Decoupled | Separate engine logic from storage implementations |
-| Maintainable | Clear boundaries and reusable abstractions |
-| Scalable | Designed with future storage integrations in mind |
-
----
-
-## 🚀 What's Coming?
-
-Pettagam is actively under development.
-
-The following represents the project roadmap, not a claim that these capabilities are already implemented.
-
-- [x] Initial multi-module project structure
-- [x] Technology stack selection
-- [ ] Core connector abstractions
-- [ ] Local filesystem integration
-- [ ] AWS S3 integration
-- [ ] Migration orchestration engine
-- [ ] Persistence integration
-- [ ] REST API implementation
-- [ ] Migration monitoring and execution history
-- [ ] Additional storage connectors
-- [ ] Advanced synchronization capabilities
-
----
-
-## 📊 Project Identity
-
-<div align="center">
-
-| Attribute | Details |
-|:---|:---|
-| Project | Pettagam |
-| Native Name | பெட்டகம் |
-| Category | Content Migration Platform |
-| Language | Java |
-| Architecture | Plugin-driven, modular |
-| Backend | Spring Boot |
-| Database | PostgreSQL |
-| Storage | Local Filesystem, AWS S3 |
-| Current Phase | Backend Development |
-
-</div>
-
----
-
-<div align="center">
-
-### பெட்டகம் — Built to move content.
-
-*From local storage to cloud. From one system to another.*
-
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:06b6d4,40:6d28d9,100:09090f&height=120&section=footer" width="100%" />
-
-<sub>Designed with modularity. Driven by extensibility. Powered by Java.</sub>
-
-</div>
+\</div>
