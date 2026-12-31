@@ -10,12 +10,10 @@ import com.pettagam.core.connector.ConnectorCapability;
 import com.pettagam.core.exception.ConnectorConfigurationException;
 import com.pettagam.core.exception.ConnectorIOException;
 import com.pettagam.core.io.WriteMode;
-import com.pettagam.core.io.WriteRequest;
 import com.pettagam.core.model.ItemId;
 import com.pettagam.core.model.MetadataUpdate;
 import com.pettagam.core.model.StoragePath;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -44,9 +42,9 @@ class LocalStorageConnectorTest {
 		assertTrue(caps.supports(ConnectorCapability.HIERARCHICAL_FOLDERS));
 		assertTrue(caps.supports(ConnectorCapability.EMPTY_FOLDERS));
 
-		assertFalse(caps.supports(ConnectorCapability.OVERWRITE));
-		assertFalse(caps.supports(ConnectorCapability.ATOMIC_CREATE_ONLY));
-		assertFalse(caps.supports(ConnectorCapability.UNKNOWN_LENGTH_STREAM_WRITE));
+		assertTrue(caps.supports(ConnectorCapability.OVERWRITE));
+		assertTrue(caps.supports(ConnectorCapability.ATOMIC_CREATE_ONLY));
+		assertTrue(caps.supports(ConnectorCapability.UNKNOWN_LENGTH_STREAM_WRITE));
 		assertFalse(caps.supports(ConnectorCapability.RECURSIVE_DELETE));
 		assertFalse(caps.supports(ConnectorCapability.MOVE_RENAME));
 		assertFalse(caps.supports(ConnectorCapability.CUSTOM_METADATA));
@@ -196,9 +194,6 @@ class LocalStorageConnectorTest {
 
 		assertThrows(UnsupportedOperationException.class, () -> connector.findByPath(path));
 		assertThrows(UnsupportedOperationException.class, () -> connector.findById(id));
-		assertThrows(UnsupportedOperationException.class, () -> connector.writeFile(
-				new WriteRequest(path, Optional.empty(), Optional.empty(), Map.of(), WriteMode.OVERWRITE),
-				InputStream.nullInputStream()));
 		assertThrows(UnsupportedOperationException.class, () -> connector.createFolder(path));
 		assertThrows(UnsupportedOperationException.class, () -> connector.move(id, path, WriteMode.OVERWRITE));
 		assertThrows(UnsupportedOperationException.class, () -> connector.updateMetadata(
