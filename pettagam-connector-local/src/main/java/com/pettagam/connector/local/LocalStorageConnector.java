@@ -871,9 +871,86 @@ public final class LocalStorageConnector implements StorageConnector {
 		void move(Path source, Path target, CopyOption... options) throws IOException;
 	}
 
+	/**
+	 * {@inheritDoc}
+	 *
+	 * <p><strong>Local FS Behavior:</strong>
+	 * <ul>
+	 *   <li>Null {@code path} is rejected with {@link NullPointerException}. Path resolution uses
+	 *       {@link LocalPathResolver}; internal symbolic links resolve to their in-root target
+	 *       while the returned {@link FolderItem} keeps the logical path, name, and ID. External
+	 *       or broken symbolic links fail with {@link ConnectorIOException}.</li>
+	 *   <li>Calling with {@link StoragePath#ROOT} is idempotent and returns the configured root
+	 *       folder with the root {@link ItemId} sentinel {@code "/"} and an empty name.</li>
+	 *   <li>For non-root paths, the parent directory must already exist: a missing parent fails
+	 *       with {@link ItemNotFoundException}, a non-directory parent fails with
+	 *       {@link ConnectorIOException}, and parent directories are never created
+	 *       automatically.</li>
+	 *   <li>If the target does not exist, a single directory is created. If it already exists as
+	 *       a directory, the existing folder is returned idempotently. An existing regular file or
+	 *       unsupported special filesystem entry at the target fails with
+	 *       {@link ConnectorIOException} and is left untouched. If a concurrent creation wins the
+	 *       race, the target is re-inspected and handled by the same rules.</li>
+	 *   <li>Returned folder metadata uses the same mapping as {@link #list} and
+	 *       {@link #findByPath}, with empty custom metadata. The path-resolution TOCTOU limitation
+	 *       documented by {@link LocalPathResolver} applies.</li>
+	 * </ul>
+	 */
 	@Override
 	public FolderItem createFolder(StoragePath path) {
-		throw new UnsupportedOperationException("createFolder is not implemented in Stage 1");
+		Objects.requireNonNull(path, "path must not be null");
+		Path target = pathResolver.resolve(path);
+		if (!path.isRoot()) {
+			Path parent = target.getParent();
+			if (parent == null) {
+				throw new ConnectorIOException(
+						LocalPathResolver.CONNECTOR_TYPE,
+						"Folder path has no parent directory: " + path.value());
+			}
+			validateParentDirectory(parent, path);
+		}
+
+		BasicFileAttributes existingAttrs = readTargetAttributes(target, path);
+		if (existingAttrs != null) {
+			return toFolderItem(path, existingAttrs);
+		}
+
+		try {
+			Files.createDirectory(target);
+		} catch (FileAlreadyExistsException ex) {
+			BasicFileAttributes racedAttrs = readTargetAttributes(target, path);
+			if (racedAttrs == null) {
+				throw new ConnectorIOException(
+						LocalPathResolver.CONNECTOR_TYPE,
+						"Target changed while creating folder: " + path.value(),
+						ex);
+			}
+			return toFolderItem(path, racedAttrs);
+		} catch (IOException ex) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Failed to create folder: " + path.value(),
+					ex);
+		}
+
+		BasicFileAttributes createdAttrs = readTargetAttributes(target, path);
+		if (createdAttrs == null) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Failed to inspect created folder: " + path.value());
+		}
+		return toFolderItem(path, createdAttrs);
+	}
+
+	private static FolderItem toFolderItem(StoragePath path, BasicFileAttributes attrs) {
+		if (!attrs.isDirectory()) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Path exists and is not a directory: " + path.value());
+		}
+		return (FolderItem) toStorageItem(path, attrs).orElseThrow(() -> new ConnectorIOException(
+				LocalPathResolver.CONNECTOR_TYPE,
+				"Failed to map folder item: " + path.value()));
 	}
 
 	@Override
