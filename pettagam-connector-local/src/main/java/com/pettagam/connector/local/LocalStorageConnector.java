@@ -19,9 +19,13 @@ import com.pettagam.core.model.StorageItem;
 import com.pettagam.core.model.StoragePath;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.channels.Channels;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -30,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -182,17 +187,7 @@ public final class LocalStorageConnector implements StorageConnector {
 			Instant lastModified = attrs.lastModifiedTime().toInstant();
 
 			if (attrs.isRegularFile()) {
-				Optional<Instant> created = attrs.creationTime() != null
-						? Optional.of(attrs.creationTime().toInstant())
-						: Optional.empty();
-				FileMetadata metadata = new FileMetadata(
-						Optional.of(attrs.size()),
-						created,
-						Optional.of(lastModified),
-						Optional.empty(),
-						Optional.empty(),
-						Optional.empty(),
-						Map.of());
+				FileMetadata metadata = fileMetadata(attrs);
 				return Optional.of(new FileItem(id, childPath, name, metadata));
 			}
 			if (attrs.isDirectory()) {
@@ -213,6 +208,20 @@ public final class LocalStorageConnector implements StorageConnector {
 		}
 	}
 
+	private static FileMetadata fileMetadata(BasicFileAttributes attrs) {
+		Optional<Instant> created = attrs.creationTime() != null
+				? Optional.of(attrs.creationTime().toInstant())
+				: Optional.empty();
+		return new FileMetadata(
+				Optional.of(attrs.size()),
+				created,
+				Optional.of(attrs.lastModifiedTime().toInstant()),
+				Optional.empty(),
+				Optional.empty(),
+				Optional.empty(),
+				Map.of());
+	}
+
 	@Override
 	public Optional<StorageItem> findByPath(StoragePath path) {
 		throw new UnsupportedOperationException("findByPath is not implemented in Stage 1");
@@ -223,9 +232,83 @@ public final class LocalStorageConnector implements StorageConnector {
 		throw new UnsupportedOperationException("findById is not implemented in Stage 1");
 	}
 
+	/**
+	 * {@inheritDoc}
+	 *
+	 * <p><strong>Local FS Behavior:</strong>
+	 * <ul>
+	 *   <li>Item IDs are interpreted as normalized logical {@link StoragePath} values as produced by
+	 *       {@link #list}; malformed IDs fail with {@link ConnectorIOException}.</li>
+	 *   <li>Symbolic links are resolved with the same root-containment rules as {@link #list}.
+	 *       Links escaping the root or broken links fail with {@link ConnectorIOException};
+	 *       internal links are read through their resolved target.</li>
+	 *   <li>Only regular files are readable. Missing items fail with
+	 *       {@link ItemNotFoundException}; directories and unsupported entry types fail with
+	 *       {@link ConnectorIOException}.</li>
+	 *   <li>Content is streamed through an open {@link java.io.InputStream} in the returned
+	 *       {@link ReadableContent}; the caller owns it and must close it to release the
+	 *       underlying file handle.</li>
+	 * </ul>
+	 */
 	@Override
 	public ReadableContent readFile(ItemId id) {
-		throw new UnsupportedOperationException("readFile is not implemented in Stage 1");
+		Objects.requireNonNull(id, "id must not be null");
+
+		StoragePath path;
+		try {
+			path = StoragePath.of(id.value());
+		} catch (IllegalArgumentException ex) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Invalid local item ID: " + id.value(),
+					ex);
+		}
+
+		Path resolved = pathResolver.resolve(path);
+
+		BasicFileAttributes attrs;
+		try {
+			attrs = Files.readAttributes(resolved, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+		} catch (NoSuchFileException ex) {
+			throw new ItemNotFoundException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"File does not exist: " + path.value(),
+					ex);
+		} catch (IOException ex) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Failed to read attributes for: " + path.value(),
+					ex);
+		}
+
+		if (attrs.isDirectory()) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Path is a directory: " + path.value());
+		}
+		if (!attrs.isRegularFile()) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Path is not a regular file: " + path.value());
+		}
+
+		FileMetadata metadata = fileMetadata(attrs);
+		try {
+			SeekableByteChannel channel = Files.newByteChannel(
+					resolved,
+					Set.of(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS));
+			return new ReadableContent(Channels.newInputStream(channel), metadata);
+		} catch (NoSuchFileException ex) {
+			throw new ItemNotFoundException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"File does not exist: " + path.value(),
+					ex);
+		} catch (IOException ex) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Failed to open file for reading: " + path.value(),
+					ex);
+		}
 	}
 
 	/**

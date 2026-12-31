@@ -196,7 +196,6 @@ class LocalStorageConnectorTest {
 
 		assertThrows(UnsupportedOperationException.class, () -> connector.findByPath(path));
 		assertThrows(UnsupportedOperationException.class, () -> connector.findById(id));
-		assertThrows(UnsupportedOperationException.class, () -> connector.readFile(id));
 		assertThrows(UnsupportedOperationException.class, () -> connector.writeFile(
 				new WriteRequest(path, Optional.empty(), Optional.empty(), Map.of(), WriteMode.OVERWRITE),
 				InputStream.nullInputStream()));
