@@ -64,6 +64,7 @@ public final class LocalStorageConnector implements StorageConnector {
 			ConnectorCapability.OVERWRITE,
 			ConnectorCapability.ATOMIC_CREATE_ONLY,
 			ConnectorCapability.UNKNOWN_LENGTH_STREAM_WRITE);
+	private static final ItemId ROOT_ITEM_ID = new ItemId("/");
 
 	private final LocalPathResolver pathResolver;
 	private final MoveOperation moveOperation;
@@ -172,7 +173,7 @@ public final class LocalStorageConnector implements StorageConnector {
 			if (cursor != null && name.compareTo(cursor) <= 0) {
 				continue;
 			}
-			Optional<StorageItem> item = toStorageItem(folderPath, child, name);
+			Optional<StorageItem> item = toStorageItem(folderPath.resolve(name));
 			if (item.isPresent()) {
 				collected.add(item.get());
 				if (collected.size() > pageSize) {
@@ -189,40 +190,43 @@ public final class LocalStorageConnector implements StorageConnector {
 		return new PageResponse<>(collected, Optional.empty());
 	}
 
-	private Optional<StorageItem> toStorageItem(StoragePath parentPath, Path child, String name) {
-		StoragePath childPath = parentPath.resolve(name);
-		Path resolved = pathResolver.resolve(childPath);
+	private Optional<StorageItem> toStorageItem(StoragePath path) {
+		Path resolved = pathResolver.resolve(path);
 		try {
 			BasicFileAttributes attrs = Files.readAttributes(
-					child, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-			if (attrs.isSymbolicLink()) {
-				attrs = Files.readAttributes(
-						resolved, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-			}
-
-			ItemId id = new ItemId(childPath.value());
-			Instant lastModified = attrs.lastModifiedTime().toInstant();
-
-			if (attrs.isRegularFile()) {
-				FileMetadata metadata = fileMetadata(attrs);
-				return Optional.of(new FileItem(id, childPath, name, metadata));
-			}
-			if (attrs.isDirectory()) {
-				return Optional.of(new FolderItem(
-						id,
-						childPath,
-						name,
-						Optional.of(lastModified),
-						Map.of()));
-			}
-			// Skip unsupported special filesystem entries (sockets, FIFOs, device nodes).
-			return Optional.empty();
+					resolved, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+			return toStorageItem(path, attrs);
 		} catch (IOException ex) {
 			throw new ConnectorIOException(
 					LocalPathResolver.CONNECTOR_TYPE,
-					"Failed to read attributes for: " + childPath.value(),
+					"Failed to read attributes for: " + path.value(),
 					ex);
 		}
+	}
+
+	private static Optional<StorageItem> toStorageItem(
+			StoragePath path, BasicFileAttributes attrs) {
+		ItemId id = itemId(path);
+		Instant lastModified = attrs.lastModifiedTime().toInstant();
+
+		if (attrs.isRegularFile()) {
+			FileMetadata metadata = fileMetadata(attrs);
+			return Optional.of(new FileItem(id, path, path.name(), metadata));
+		}
+		if (attrs.isDirectory()) {
+			return Optional.of(new FolderItem(
+					id,
+					path,
+					path.name(),
+					Optional.of(lastModified),
+					Map.of()));
+		}
+		// Skip unsupported special filesystem entries (sockets, FIFOs, device nodes).
+		return Optional.empty();
+	}
+
+	private static ItemId itemId(StoragePath path) {
+		return path.isRoot() ? ROOT_ITEM_ID : new ItemId(path.value());
 	}
 
 	private static FileMetadata fileMetadata(BasicFileAttributes attrs) {
@@ -246,14 +250,62 @@ public final class LocalStorageConnector implements StorageConnector {
 				customMetadata);
 	}
 
+	/**
+	 * {@inheritDoc}
+	 *
+	 * <p><strong>Local FS Behavior:</strong>
+	 * <ul>
+	 *   <li>Null {@code path} is rejected with {@link NullPointerException}. Path resolution uses
+	 *       {@link LocalPathResolver}; internal symbolic links resolve to their in-root target
+	 *       while the returned item keeps the logical path, name, and ID. External or broken
+	 *       symbolic links fail with {@link ConnectorIOException}.</li>
+	 *   <li>Missing paths return {@link Optional#empty()}. Regular files and directories map to
+	 *       {@link FileItem} and {@link FolderItem} using the same metadata mapping as
+	 *       {@link #list}. Unsupported special filesystem entries also return
+	 *       {@link Optional#empty()}.</li>
+	 *   <li>The root path maps to a root {@link FolderItem} with an empty name and the root
+	 *       {@link ItemId} sentinel {@code "/"}; non-root item IDs remain the normalized logical
+	 *       path value.</li>
+	 *   <li>Attribute-read failures other than a missing path fail with
+	 *       {@link ConnectorIOException}. Paths traversing an existing regular file fail with
+	 *       {@link ConnectorIOException} rather than returning an empty result. The
+	 *       path-resolution TOCTOU limitation documented by {@link LocalPathResolver} applies.</li>
+	 * </ul>
+	 */
 	@Override
 	public Optional<StorageItem> findByPath(StoragePath path) {
-		throw new UnsupportedOperationException("findByPath is not implemented in Stage 1");
+		Objects.requireNonNull(path, "path must not be null");
+		Path resolved = pathResolver.resolve(path);
+		BasicFileAttributes attrs;
+		try {
+			attrs = Files.readAttributes(
+					resolved, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+		} catch (NoSuchFileException ex) {
+			if (hasNonDirectoryAncestor(resolved)) {
+				throw new ConnectorIOException(
+						LocalPathResolver.CONNECTOR_TYPE,
+						"Path traverses a non-directory entry: " + path.value(),
+						ex);
+			}
+			return Optional.empty();
+		} catch (IOException ex) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Failed to read attributes for: " + path.value(),
+					ex);
+		}
+		return toStorageItem(path, attrs);
 	}
 
-	@Override
-	public Optional<StorageItem> findById(ItemId id) {
-		throw new UnsupportedOperationException("findById is not implemented in Stage 1");
+	private static boolean hasNonDirectoryAncestor(Path path) {
+		Path current = path.getParent();
+		while (current != null) {
+			if (Files.exists(current, LinkOption.NOFOLLOW_LINKS)) {
+				return !Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS);
+			}
+			current = current.getParent();
+		}
+		return false;
 	}
 
 	/**
@@ -261,8 +313,50 @@ public final class LocalStorageConnector implements StorageConnector {
 	 *
 	 * <p><strong>Local FS Behavior:</strong>
 	 * <ul>
-	 *   <li>Item IDs are interpreted as normalized logical {@link StoragePath} values as produced by
-	 *       {@link #list}; malformed IDs fail with {@link ConnectorIOException}.</li>
+	 *   <li>Null {@code id} is rejected with {@link NullPointerException}. The ID must be the root
+	 *       sentinel {@code "/"} or a canonical logical {@link StoragePath} value, matching
+	 *       {@link #readFile} and {@link #list}. Malformed and non-canonical IDs fail with
+	 *       {@link ConnectorIOException}.</li>
+	 *   <li>The root sentinel ID {@code "/"} resolves to the root {@link FolderItem}; all other
+	 *       IDs resolve through {@link #findByPath} with the same missing-item, symlink, and
+	 *       metadata behavior.</li>
+	 * </ul>
+	 */
+	@Override
+	public Optional<StorageItem> findById(ItemId id) {
+		Objects.requireNonNull(id, "id must not be null");
+		return findByPath(parseItemId(id));
+	}
+
+	private static StoragePath parseItemId(ItemId id) {
+		if (ROOT_ITEM_ID.equals(id)) {
+			return StoragePath.ROOT;
+		}
+		StoragePath path;
+		try {
+			path = StoragePath.of(id.value());
+		} catch (IllegalArgumentException ex) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Invalid local item ID: " + id.value(),
+					ex);
+		}
+		if (!id.value().equals(path.value())) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Non-canonical local item ID: " + id.value());
+		}
+		return path;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * <p><strong>Local FS Behavior:</strong>
+	 * <ul>
+	 *   <li>Item IDs must be the root sentinel {@code "/"} or canonical logical {@link StoragePath}
+	 *       values as produced by {@link #list}; malformed and non-canonical IDs fail with
+	 *       {@link ConnectorIOException}.</li>
 	 *   <li>Symbolic links are resolved with the same root-containment rules as {@link #list}.
 	 *       Links escaping the root or broken links fail with {@link ConnectorIOException};
 	 *       internal links are read through their resolved target.</li>
@@ -278,15 +372,7 @@ public final class LocalStorageConnector implements StorageConnector {
 	public ReadableContent readFile(ItemId id) {
 		Objects.requireNonNull(id, "id must not be null");
 
-		StoragePath path;
-		try {
-			path = StoragePath.of(id.value());
-		} catch (IllegalArgumentException ex) {
-			throw new ConnectorIOException(
-					LocalPathResolver.CONNECTOR_TYPE,
-					"Invalid local item ID: " + id.value(),
-					ex);
-		}
+		StoragePath path = parseItemId(id);
 
 		Path resolved = pathResolver.resolve(path);
 

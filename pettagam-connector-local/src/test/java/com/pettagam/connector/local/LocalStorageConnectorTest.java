@@ -192,8 +192,6 @@ class LocalStorageConnectorTest {
 		ItemId id = new ItemId("file.txt");
 		StoragePath path = StoragePath.of("file.txt");
 
-		assertThrows(UnsupportedOperationException.class, () -> connector.findByPath(path));
-		assertThrows(UnsupportedOperationException.class, () -> connector.findById(id));
 		assertThrows(UnsupportedOperationException.class, () -> connector.createFolder(path));
 		assertThrows(UnsupportedOperationException.class, () -> connector.move(id, path, WriteMode.OVERWRITE));
 		assertThrows(UnsupportedOperationException.class, () -> connector.updateMetadata(
