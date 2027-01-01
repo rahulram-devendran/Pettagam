@@ -6,6 +6,7 @@ import com.pettagam.core.connector.StorageConnector;
 import com.pettagam.core.exception.ConnectorIOException;
 import com.pettagam.core.exception.ItemAlreadyExistsException;
 import com.pettagam.core.exception.ItemNotFoundException;
+import com.pettagam.core.exception.UnsupportedCapabilityException;
 import com.pettagam.core.io.ReadableContent;
 import com.pettagam.core.io.WriteMode;
 import com.pettagam.core.io.WriteRequest;
@@ -25,11 +26,15 @@ import java.nio.channels.Channels;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.CopyOption;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileVisitOption;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -38,6 +43,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -55,8 +61,8 @@ public final class LocalStorageConnector implements StorageConnector {
 
 	/*
 	 * Advertises only capabilities currently supported and tested.
-	 * CUSTOM_METADATA remains unsupported because writeFile metadata is returned only on the
-	 * immediate FileItem and is not persisted across later list/read calls.
+	 * UPDATE_METADATA and CUSTOM_METADATA remain unsupported because local metadata is not
+	 * persisted across later list/read/find calls.
 	 */
 	private static final ConnectorCapabilities CAPABILITIES = ConnectorCapabilities.of(
 			ConnectorCapability.HIERARCHICAL_FOLDERS,
@@ -64,7 +70,8 @@ public final class LocalStorageConnector implements StorageConnector {
 			ConnectorCapability.OVERWRITE,
 			ConnectorCapability.ATOMIC_CREATE_ONLY,
 			ConnectorCapability.UNKNOWN_LENGTH_STREAM_WRITE,
-			ConnectorCapability.MOVE_RENAME);
+			ConnectorCapability.MOVE_RENAME,
+			ConnectorCapability.RECURSIVE_DELETE);
 	private static final ItemId ROOT_ITEM_ID = new ItemId("/");
 
 	private final LocalPathResolver pathResolver;
@@ -1188,13 +1195,212 @@ public final class LocalStorageConnector implements StorageConnector {
 				"Moved destination is not a file or folder: " + targetPath.value()));
 	}
 
+	/**
+	 * {@inheritDoc}
+	 *
+	 * <p><strong>Local FS Behavior:</strong>
+	 * <ul>
+	 *   <li>{@link ConnectorCapability#UPDATE_METADATA} is not supported. This method always
+	 *       throws {@link UnsupportedCapabilityException} with that capability and does not read
+	 *       or modify the filesystem.</li>
+	 * </ul>
+	 */
 	@Override
 	public FileItem updateMetadata(ItemId id, MetadataUpdate update) {
-		throw new UnsupportedOperationException("updateMetadata is not implemented in Stage 1");
+		throw new UnsupportedCapabilityException(
+				LocalPathResolver.CONNECTOR_TYPE,
+				ConnectorCapability.UPDATE_METADATA);
 	}
 
+	/**
+	 * {@inheritDoc}
+	 *
+	 * <p><strong>Local FS Behavior:</strong>
+	 * <ul>
+	 *   <li>Null {@code id} is rejected with {@link NullPointerException}. The ID must be the root
+	 *       sentinel {@code "/"} or a canonical logical {@link StoragePath} value; malformed and
+	 *       non-canonical IDs fail with {@link ConnectorIOException}. Deleting the configured root
+	 *       is rejected with {@link ConnectorIOException} using both the logical root check and a
+	 *       resolved-path containment check.</li>
+	 *   <li>Only the logical parent is resolved through {@link LocalPathResolver}; the final entry
+	 *       is inspected with {@link LinkOption#NOFOLLOW_LINKS} and is never resolved through a
+	 *       symbolic link. Missing items fail with {@link ItemNotFoundException}; paths traversing
+	 *       a non-directory ancestor fail with {@link ConnectorIOException}; other attribute-read
+	 *       failures fail with {@link ConnectorIOException}.</li>
+	 *   <li>If the final component is a symbolic link (internal, external, or broken), only the
+	 *       link entry itself is deleted with {@code Files.delete(entry)}; its target is never
+	 *       followed or deleted, and {@code recursive} does not cause traversal. Link races that
+	 *       disappear map to {@link ItemNotFoundException}; other I/O failures map to
+	 *       {@link ConnectorIOException}.</li>
+	 *   <li>Regular files are deleted while ignoring {@code recursive}. An empty folder is deleted
+	 *       with {@code recursive == false}; a non-empty folder fails with
+	 *       {@link ConnectorIOException}. Top-level unsupported special filesystem entries
+	 *       (sockets, FIFOs, device files) fail with {@link ConnectorIOException}.</li>
+	 *   <li>For a real folder with {@code recursive == true}, the connector checks
+	 *       {@link ConnectorCapability#RECURSIVE_DELETE} and removes the tree using
+	 *       {@link Files#walkFileTree} without {@link FileVisitOption#FOLLOW_LINKS}. Nested
+	 *       symbolic links are unlinked as entries without following or deleting their targets;
+	 *       nested unsupported special entries are also removed as entries. Missing children
+	 *       removed concurrently during traversal are treated as already deleted; disappearance
+	 *       of the requested root maps to {@link ItemNotFoundException}.</li>
+	 *   <li>Recursive deletion is non-atomic and cannot be rolled back. A failure partway through
+	 *       traversal may leave a partially deleted tree and maps to
+	 *       {@link ConnectorIOException}, except that {@link NoSuchFileException} races for the
+	 *       requested root map to {@link ItemNotFoundException}. The path-resolution TOCTOU
+	 *       limitation documented by {@link LocalPathResolver} applies.</li>
+	 * </ul>
+	 */
 	@Override
 	public void delete(ItemId id, boolean recursive) {
-		throw new UnsupportedOperationException("delete is not implemented in Stage 1");
+		Objects.requireNonNull(id, "id must not be null");
+		StoragePath path = parseItemId(id);
+		if (path.isRoot()) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Cannot delete the configured root directory");
+		}
+
+		StoragePath parentPath = path.parent().orElseThrow();
+		Path parent = pathResolver.resolve(parentPath);
+		Path entry = parent.resolve(path.name()).normalize();
+		Path rootDirectory = pathResolver.rootDirectory();
+		if (entry.equals(rootDirectory) || !entry.startsWith(rootDirectory)) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Resolved delete path is not a deletable item within the root: " + path.value());
+		}
+
+		BasicFileAttributes attrs;
+		try {
+			attrs = Files.readAttributes(
+					entry, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+		} catch (NoSuchFileException ex) {
+			if (hasNonDirectoryAncestor(entry)) {
+				throw new ConnectorIOException(
+						LocalPathResolver.CONNECTOR_TYPE,
+						"Path traverses a non-directory entry: " + path.value(),
+						ex);
+			}
+			throw new ItemNotFoundException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Item does not exist: " + path.value(),
+					ex);
+		} catch (IOException ex) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Failed to inspect item for deletion: " + path.value(),
+					ex);
+		}
+
+		if (attrs.isSymbolicLink()) {
+			deleteSingleEntry(entry, path);
+			return;
+		}
+		if (attrs.isRegularFile()) {
+			deleteSingleEntry(entry, path);
+			return;
+		}
+		if (attrs.isDirectory()) {
+			if (!recursive) {
+				deleteSingleEntry(entry, path);
+				return;
+			}
+			if (!CAPABILITIES.supports(ConnectorCapability.RECURSIVE_DELETE)) {
+				throw new UnsupportedCapabilityException(
+						LocalPathResolver.CONNECTOR_TYPE,
+						ConnectorCapability.RECURSIVE_DELETE);
+			}
+			deleteRecursively(entry, path);
+			return;
+		}
+		throw new ConnectorIOException(
+				LocalPathResolver.CONNECTOR_TYPE,
+				"Item is not a regular file or folder: " + path.value());
+	}
+
+	private static void deleteSingleEntry(Path entry, StoragePath path) {
+		try {
+			Files.delete(entry);
+		} catch (NoSuchFileException ex) {
+			throw new ItemNotFoundException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Item does not exist: " + path.value(),
+					ex);
+		} catch (DirectoryNotEmptyException ex) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Folder is not empty: " + path.value(),
+					ex);
+		} catch (IOException ex) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Failed to delete item: " + path.value(),
+					ex);
+		}
+	}
+
+	private static void deleteRecursively(Path root, StoragePath path) {
+		try {
+			Files.walkFileTree(
+					root,
+					EnumSet.noneOf(FileVisitOption.class),
+					Integer.MAX_VALUE,
+					new SimpleFileVisitor<Path>() {
+						@Override
+						public FileVisitResult visitFile(
+								Path file, BasicFileAttributes attrs) throws IOException {
+							deleteRecursiveEntry(file, root);
+							return FileVisitResult.CONTINUE;
+						}
+
+						@Override
+						public FileVisitResult visitFileFailed(Path file, IOException exc)
+								throws IOException {
+							if (exc instanceof NoSuchFileException && !file.equals(root)) {
+								return FileVisitResult.CONTINUE;
+							}
+							throw exc;
+						}
+
+						@Override
+						public FileVisitResult postVisitDirectory(Path dir, IOException exc)
+								throws IOException {
+							if (exc instanceof NoSuchFileException && !dir.equals(root)) {
+								return FileVisitResult.CONTINUE;
+							}
+							if (exc != null) {
+								throw exc;
+							}
+							deleteRecursiveEntry(dir, root);
+							return FileVisitResult.CONTINUE;
+						}
+					});
+		} catch (NoSuchFileException ex) {
+			throw new ItemNotFoundException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Item does not exist: " + path.value(),
+					ex);
+		} catch (DirectoryNotEmptyException ex) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Folder changed during recursive deletion: " + path.value(),
+					ex);
+		} catch (IOException ex) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Failed to delete item recursively: " + path.value(),
+					ex);
+		}
+	}
+
+	private static void deleteRecursiveEntry(Path entry, Path root) throws IOException {
+		try {
+			Files.delete(entry);
+		} catch (NoSuchFileException ex) {
+			if (entry.equals(root)) {
+				throw ex;
+			}
+			// A child entry disappeared concurrently; treat it as already deleted.
+		}
 	}
 }
