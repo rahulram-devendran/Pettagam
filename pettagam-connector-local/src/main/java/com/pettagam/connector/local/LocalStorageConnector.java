@@ -1174,7 +1174,7 @@ public final class LocalStorageConnector implements StorageConnector {
 				try {
 					moveOperation.move(source, target, StandardCopyOption.REPLACE_EXISTING);
 				} catch (IOException | RuntimeException fallbackFailure) {
-					if (fallbackFailure != atomicFailure) {
+					if ((Throwable) fallbackFailure != (Throwable) atomicFailure) {
 						fallbackFailure.addSuppressed(atomicFailure);
 					}
 					throw fallbackFailure;
