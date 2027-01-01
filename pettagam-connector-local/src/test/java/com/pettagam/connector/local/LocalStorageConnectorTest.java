@@ -9,7 +9,6 @@ import com.pettagam.core.connector.ConnectorCapabilities;
 import com.pettagam.core.connector.ConnectorCapability;
 import com.pettagam.core.exception.ConnectorConfigurationException;
 import com.pettagam.core.exception.ConnectorIOException;
-import com.pettagam.core.io.WriteMode;
 import com.pettagam.core.model.ItemId;
 import com.pettagam.core.model.MetadataUpdate;
 import com.pettagam.core.model.StoragePath;
@@ -45,8 +44,8 @@ class LocalStorageConnectorTest {
 		assertTrue(caps.supports(ConnectorCapability.OVERWRITE));
 		assertTrue(caps.supports(ConnectorCapability.ATOMIC_CREATE_ONLY));
 		assertTrue(caps.supports(ConnectorCapability.UNKNOWN_LENGTH_STREAM_WRITE));
+		assertTrue(caps.supports(ConnectorCapability.MOVE_RENAME));
 		assertFalse(caps.supports(ConnectorCapability.RECURSIVE_DELETE));
-		assertFalse(caps.supports(ConnectorCapability.MOVE_RENAME));
 		assertFalse(caps.supports(ConnectorCapability.CUSTOM_METADATA));
 		assertFalse(caps.supports(ConnectorCapability.CONTENT_CHECKSUM));
 		assertFalse(caps.supports(ConnectorCapability.ETAG));
@@ -190,9 +189,7 @@ class LocalStorageConnectorTest {
 		Path root = Files.createDirectory(tempDir.resolve("root"));
 		LocalStorageConnector connector = new LocalStorageConnector(root);
 		ItemId id = new ItemId("file.txt");
-		StoragePath path = StoragePath.of("file.txt");
 
-		assertThrows(UnsupportedOperationException.class, () -> connector.move(id, path, WriteMode.OVERWRITE));
 		assertThrows(UnsupportedOperationException.class, () -> connector.updateMetadata(
 				id, new MetadataUpdate(Optional.empty(), Map.of())));
 		assertThrows(UnsupportedOperationException.class, () -> connector.delete(id, false));

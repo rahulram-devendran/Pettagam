@@ -63,7 +63,8 @@ public final class LocalStorageConnector implements StorageConnector {
 			ConnectorCapability.EMPTY_FOLDERS,
 			ConnectorCapability.OVERWRITE,
 			ConnectorCapability.ATOMIC_CREATE_ONLY,
-			ConnectorCapability.UNKNOWN_LENGTH_STREAM_WRITE);
+			ConnectorCapability.UNKNOWN_LENGTH_STREAM_WRITE,
+			ConnectorCapability.MOVE_RENAME);
 	private static final ItemId ROOT_ITEM_ID = new ItemId("/");
 
 	private final LocalPathResolver pathResolver;
@@ -953,9 +954,238 @@ public final class LocalStorageConnector implements StorageConnector {
 				"Failed to map folder item: " + path.value()));
 	}
 
+	/**
+	 * {@inheritDoc}
+	 *
+	 * <p><strong>Local FS Behavior:</strong>
+	 * <ul>
+	 *   <li>Null arguments are rejected with {@link NullPointerException}. The source ID must be
+	 *       the root sentinel {@code "/"} or a canonical logical {@link StoragePath} value;
+	 *       malformed and non-canonical IDs fail with {@link ConnectorIOException}. Moving the
+	 *       configured root or moving any item to the root path is rejected with
+	 *       {@link ConnectorIOException}.</li>
+	 *   <li>Regular files, empty folders, and non-empty folders are supported. Missing sources
+	 *       fail with {@link ItemNotFoundException}; unsupported special filesystem entries
+	 *       (sockets, FIFOs, device files) fail with {@link ConnectorIOException}.</li>
+	 *   <li>Source and destination paths resolve through {@link LocalPathResolver}. External or
+	 *       broken symbolic links fail with {@link ConnectorIOException}. A source whose final
+	 *       component is a symbolic link is rejected rather than moving its resolved target.
+	 *       Internal destination symbolic links follow the same semantics as {@link #writeFile}:
+	 *       the link resolves to its in-root target, the link itself is preserved, and the
+	 *       returned item keeps the logical destination path and ID.</li>
+	 *   <li>The destination parent must already exist: a missing parent fails with
+	 *       {@link ItemNotFoundException}, a non-directory parent fails with
+	 *       {@link ConnectorIOException}, and parent directories are never created. Moving a
+	 *       folder into itself or any resolved descendant fails with
+	 *       {@link ConnectorIOException}.</li>
+	 *   <li>A move whose resolved source and destination paths are the same throws
+	 *       {@link ItemAlreadyExistsException} for {@link WriteMode#CREATE_ONLY}; for
+	 *       {@link WriteMode#OVERWRITE} it is a no-op returning the mapped item using the
+	 *       requested logical destination path.</li>
+	 *   <li>{@link WriteMode#CREATE_ONLY} rejects an existing destination with
+	 *       {@link ItemAlreadyExistsException} before moving and invokes the move operation
+	 *       without {@link StandardCopyOption#ATOMIC_MOVE} or
+	 *       {@link StandardCopyOption#REPLACE_EXISTING}. A concurrent
+	 *       {@link FileAlreadyExistsException} is mapped to {@link ItemAlreadyExistsException}
+	 *       and leaves the source untouched.</li>
+	 *   <li>{@link WriteMode#OVERWRITE} allows absent destinations and replacing an existing
+	 *       regular file with a regular file. Existing destination folders, including empty
+	 *       folders, and incompatible source/destination types fail with
+	 *       {@link ConnectorIOException} before mutation. Replacement first attempts
+	 *       {@link StandardCopyOption#ATOMIC_MOVE} with
+	 *       {@link StandardCopyOption#REPLACE_EXISTING} and falls back to non-atomic
+	 *       {@link StandardCopyOption#REPLACE_EXISTING} only when the provider reports atomic
+	 *       moves as unsupported ({@link AtomicMoveNotSupportedException} or
+	 *       {@link UnsupportedOperationException}). Other I/O failures do not trigger fallback
+	 *       and are mapped to {@link ConnectorIOException}.</li>
+	 *   <li>The returned {@link StorageItem} is mapped from the destination filesystem
+	 *       attributes and uses the requested logical {@link StoragePath} and its derived
+	 *       {@link ItemId}. Metadata remains path-derived and is consistent with later
+	 *       {@link #list}, {@link #findByPath}, and {@link #findById} calls.</li>
+	 *   <li>Remaining limitations: {@link LocalPathResolver} resolution, type/conflict checks,
+	 *       and the move operation are not atomic together, so the documented path-resolution
+	 *       TOCTOU window also applies to move. Non-atomic fallback and cross-filesystem
+	 *       copy/delete behavior may fail after partial completion, leaving source or
+	 *       destination state provider-dependent; a failure reading attributes after a
+	 *       successful move cannot roll the move back.</li>
+	 * </ul>
+	 */
 	@Override
 	public StorageItem move(ItemId id, StoragePath targetPath, WriteMode overwriteMode) {
-		throw new UnsupportedOperationException("move is not implemented in Stage 1");
+		Objects.requireNonNull(id, "id must not be null");
+		Objects.requireNonNull(targetPath, "targetPath must not be null");
+		Objects.requireNonNull(overwriteMode, "overwriteMode must not be null");
+
+		StoragePath sourcePath = parseItemId(id);
+		if (sourcePath.isRoot()) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Cannot move the configured root directory");
+		}
+		if (targetPath.isRoot()) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Cannot move an item to the configured root directory");
+		}
+
+		Path source = pathResolver.resolve(sourcePath);
+		rejectSymbolicLinkSource(sourcePath);
+		BasicFileAttributes sourceAttrs = readSourceAttributes(source, sourcePath);
+		validateMoveSourceType(sourceAttrs, sourcePath);
+
+		Path target = pathResolver.resolve(targetPath);
+		if (source.equals(target)) {
+			if (overwriteMode == WriteMode.CREATE_ONLY) {
+				throw new ItemAlreadyExistsException(
+						LocalPathResolver.CONNECTOR_TYPE,
+						"Target already exists: " + targetPath.value());
+			}
+			return mapMovedItem(targetPath, sourceAttrs);
+		}
+
+		if (sourceAttrs.isDirectory() && target.startsWith(source)) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Cannot move a folder into itself or a descendant: " + targetPath.value());
+		}
+
+		Path parent = target.getParent();
+		if (parent == null) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Target path has no parent directory: " + targetPath.value());
+		}
+		validateParentDirectory(parent, targetPath);
+
+		BasicFileAttributes targetAttrs = readTargetAttributes(target, targetPath);
+		if (targetAttrs != null) {
+			if (overwriteMode == WriteMode.CREATE_ONLY) {
+				throw new ItemAlreadyExistsException(
+						LocalPathResolver.CONNECTOR_TYPE,
+						"Target already exists: " + targetPath.value());
+			}
+			validateMoveOverwriteTarget(sourceAttrs, targetAttrs, targetPath);
+		}
+
+		if (overwriteMode == WriteMode.CREATE_ONLY) {
+			moveCreateOnly(source, target, targetPath);
+		} else {
+			moveOverwrite(source, target, targetPath);
+		}
+
+		BasicFileAttributes movedAttrs;
+		try {
+			movedAttrs = Files.readAttributes(
+					target, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+		} catch (IOException ex) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Failed to inspect moved item: " + targetPath.value(),
+					ex);
+		}
+		return mapMovedItem(targetPath, movedAttrs);
+	}
+
+	private void rejectSymbolicLinkSource(StoragePath sourcePath) {
+		StoragePath parentPath = sourcePath.parent().orElseThrow();
+		Path logicalParent = pathResolver.resolve(parentPath);
+		Path sourceEntry = logicalParent.resolve(sourcePath.name());
+		if (Files.isSymbolicLink(sourceEntry)) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Cannot move a symbolic link source: " + sourcePath.value());
+		}
+	}
+
+	private static BasicFileAttributes readSourceAttributes(Path source, StoragePath sourcePath) {
+		try {
+			return Files.readAttributes(
+					source, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+		} catch (NoSuchFileException ex) {
+			throw new ItemNotFoundException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Source item does not exist: " + sourcePath.value(),
+					ex);
+		} catch (IOException ex) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Failed to inspect source item: " + sourcePath.value(),
+					ex);
+		}
+	}
+
+	private static void validateMoveSourceType(
+			BasicFileAttributes sourceAttrs, StoragePath sourcePath) {
+		if (!sourceAttrs.isRegularFile() && !sourceAttrs.isDirectory()) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Source is not a movable file or folder: " + sourcePath.value());
+		}
+	}
+
+	private static void validateMoveOverwriteTarget(
+			BasicFileAttributes sourceAttrs,
+			BasicFileAttributes targetAttrs,
+			StoragePath targetPath) {
+		if (sourceAttrs.isDirectory() && targetAttrs.isDirectory()) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Cannot overwrite an existing folder: " + targetPath.value());
+		}
+		if (!sourceAttrs.isRegularFile() || !targetAttrs.isRegularFile()) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Incompatible source and destination types for: " + targetPath.value());
+		}
+	}
+
+	private void moveCreateOnly(Path source, Path target, StoragePath targetPath) {
+		try {
+			moveOperation.move(source, target);
+		} catch (FileAlreadyExistsException ex) {
+			throw new ItemAlreadyExistsException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Target already exists: " + targetPath.value(),
+					ex);
+		} catch (IOException ex) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Failed to move item to: " + targetPath.value(),
+					ex);
+		}
+	}
+
+	private void moveOverwrite(Path source, Path target, StoragePath targetPath) {
+		try {
+			try {
+				moveOperation.move(
+						source,
+						target,
+						StandardCopyOption.ATOMIC_MOVE,
+						StandardCopyOption.REPLACE_EXISTING);
+			} catch (AtomicMoveNotSupportedException | UnsupportedOperationException atomicFailure) {
+				try {
+					moveOperation.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+				} catch (IOException | RuntimeException fallbackFailure) {
+					if (fallbackFailure != atomicFailure) {
+						fallbackFailure.addSuppressed(atomicFailure);
+					}
+					throw fallbackFailure;
+				}
+			}
+		} catch (IOException | UnsupportedOperationException ex) {
+			throw new ConnectorIOException(
+					LocalPathResolver.CONNECTOR_TYPE,
+					"Failed to move item to: " + targetPath.value(),
+					ex);
+		}
+	}
+
+	private static StorageItem mapMovedItem(
+			StoragePath targetPath, BasicFileAttributes attrs) {
+		return toStorageItem(targetPath, attrs).orElseThrow(() -> new ConnectorIOException(
+				LocalPathResolver.CONNECTOR_TYPE,
+				"Moved destination is not a file or folder: " + targetPath.value()));
 	}
 
 	@Override
